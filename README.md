@@ -1,13 +1,12 @@
 # Release-GHRepository-Test
 
-This private repository tests [Release-GHRepository](https://github.com/PSModule/Release-GHRepository) on GitHub Actions. It contains only synthetic data. Use it to verify a pinned action candidate before the producer publishes it. Test releases and tags belong to this repository only.
+This public repository tests [Release-GHRepository](https://github.com/PSModule/Release-GHRepository) on GitHub Actions. It contains only synthetic data. Use it to verify a pinned action candidate before the producer publishes it. Test releases and tags belong to this repository only.
 
 ## Run a case
 
-1. Use a short-lived GitHub App installation token scoped to `PSModule/Release-GHRepository-Test`. Use `Contents: write` for fixture branches and `Pull requests: write` for PRs, labels, and reading reports. Shelly already has these permissions. Do not store an app key or token in the fixture.
-2. Open a same-repository PR to `main` that sets [`tests/Scenario.txt`](tests/Scenario.txt) to one case below. Include a unique synthetic change if the selected case is already on `main`. Apply only the labels listed for the case.
-3. Use the `release-fixture-result` comment for the intended PR head and event. Its JSON has `source`, `head`, `run`, `attempt`, `scenario`, and `verified`. Wait for `verified: true` before continuing. Adding a label can start a new run; do not use the report from the unlabeled run to judge the labeled run.
-4. For a push case, have an authorized reviewer follow the normal branch rules and squash-merge the PR. Use the `push` report on the same PR that names the exact squash commit. Do not merge `missing-decision`. Run one case at a time; the suite compares the whole test release and tag inventory before and after each run.
+1. Dispatch the Shelly fixture driver from `main` in the [producer repository](https://github.com/PSModule/Release-GHRepository/actions). Select a scenario and, if needed, a same-repository producer PR to test. Shelly opens a fixture PR with that exact action SHA.
+2. Wait for a schema 2 `release-fixture-result` comment from `github-actions[bot]` with `oracle: "success"` and `verified: true`. Match its case ID, candidate SHA, PR head, and event. For cases that need a label, use the `labeled` report. The opening event without the label runs only the fixture tests.
+3. For a push case, follow the normal review rules and squash-merge the fixture PR. Run the producer driver again with the fixture PR number to verify the report for the exact squash commit. Close the `missing-decision` PR without merging it. Run one case at a time; each case compares the whole test release and tag inventory before and after the run.
 
 | Case | Release label | Expected result |
 | --- | --- | --- |
@@ -15,20 +14,21 @@ This private repository tests [Release-GHRepository](https://github.com/PSModule
 | `staged` | `release:patch` | After merge, Publish consumes the same-run plan and creates one stable release and tag at the tested commit. |
 | `one-step` | `release:patch` | After merge, Publish calculates on demand and writes the same version Plan previewed, at the exact tested commit. |
 | `configured-default` | None | Plan uses the explicit `DefaultBump: patch`. After merge, the staged publisher creates the release and tag. |
-| `missing-decision` | None | Calculate fails. CI still runs. Verify confirms that no version, release, or tag was created. |
+| `missing-decision` | None | A Calculate run with `DefaultBump: patch` succeeds. Without the default, Calculate fails. CI still runs and Verify confirms that no release or tag was created. |
 | `skip` | `release:skip` | Plan returns `skip`. CI passes and Publish does not run. The release and tag inventory is unchanged. |
 | `ci-failure` | `release:patch` | The PR can pass CI. After merge, CI fails deliberately on the pushed commit. Publish does not run and the inventory is unchanged. |
-| `idle` | `release:skip` for a PR | The bootstrap case. It does not publish. |
 
-Use the **Verify the fixture result** job or its PR report as the verdict. The overall run can fail for a deliberate negative case. Look for `No release bump` in Plan for the missing-decision case and for the intentional failure step for `ci-failure`. A missing report is not a pass. The app can read PR comments without new Actions permissions; people with Actions read access can follow the run link.
+Use **Verify the fixture result** or its PR report as the verdict. The overall run fails for a deliberate missing decision or push CI failure. A missing report is not a pass. The driver reads PR comments without Actions permissions. Follow `run` in the report to see the separate jobs.
 
-Keep test tags and releases as evidence. A subsequent write case must cover earlier merged changes that did not publish. Use the coverage marker and explicit bump from the action's [release range guidance](https://github.com/PSModule/Release-GHRepository/tree/3f22cf227aee5709f430eeb79885a2121807a629#usage). Use a new fixture commit instead of rerunning a push that already published.
+Start with `staged` to publish a stable release at fixture `main`. Run `missing-decision` and `configured-default` only when `main` points to a published stable release. After a maintenance merge or a case that did not publish, use another explicit patch case to establish a new baseline. Keep test tags and releases as evidence. Use a new case instead of rerunning a push that already published.
 
 ## Maintain the suite
 
-Only a maintainer updates the three action pins together in [`Release-Test.yml`](.github/workflows/Release-Test.yml). The app only needs to change synthetic fixture files. The suite uses repository-scoped Actions tokens for publication and reports; it does not mint or expose the orchestrator's credential.
+[`tests/FixtureContract.json`](tests/FixtureContract.json) lists the supported cases and their labels. Shelly opens a same-repository PR from `release-fixture/<run-id>-<attempt>` to `main`. It adds `tests/cases/<run-id>-<attempt>.json` with `scenario` and `candidate`. On a push, the suite selects a case only from the Shelly PR merged at that commit. Other PRs and pushes run the fixture tests but do not run the action.
 
-Run the inventory assertion tests without GitHub credentials:
+[`Release-Test.yml`](.github/workflows/Release-Test.yml) checks out the public producer at the exact candidate SHA and runs the local action. Only the Publish job can write fixture tags and releases. Only the Verify job can add reports to the fixture PR. The fixture does not mint or use Shelly's token. Never add app credentials or real release data to this repository.
+
+Run the case selection and inventory tests without GitHub credentials:
 
 ```powershell
 Import-Module -Name Pester -RequiredVersion 6.1.0
