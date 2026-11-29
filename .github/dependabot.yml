@@ -1,0 +1,9 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Maintainers select the candidate the fixture must test.
+      - dependency-name: PSModule/Release-GHRepository
