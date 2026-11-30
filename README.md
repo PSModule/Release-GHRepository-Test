@@ -35,7 +35,7 @@ The `Simulated` job covers these scenarios with the legacy inputs (`AutoPatching
 
 Known v2.0.3 behavior that the candidate changes on purpose:
 
-- A PR with no deciding label does not skip. The "Skipping release creation" branch only leaves its `LogGroup` block. The script releases the unchanged version (`v0.0.0` on an empty inventory, or the latest tag again, which `gh` rejects). The candidate requires a decision.
+- With `AutoPatching` off (the lane setting) and no deciding label, the "Skipping release creation" branch does not skip. It only leaves its `LogGroup` block, and the script attempts the unchanged version (`v0.0.0` on an empty inventory, or the latest tag again, which `gh` rejects). This is command evidence from the doubles. The released defaults (`AutoPatching` on) patch without a label. The candidate requires a decision.
 - `release:skip` is unknown to v2.0.3. With auto-patching on, it still releases.
 - The source of a release is the tip of `main` when `gh release create` runs. The doubles cannot show it. Only a hosted write run in the isolated legacy repository can.
 

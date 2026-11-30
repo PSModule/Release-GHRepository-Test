@@ -5,7 +5,12 @@ on:
     branches: [main, 'integration/**']
     paths:
       - '.github/workflows/Legacy-Baseline.yml'
+      - '.github/workflows/Legacy-Release-Test.yml'
       - 'tests-baseline/**'
+      - 'tests/LegacyCase.psm1'
+      - 'tests/LegacyCase.Tests.ps1'
+      - 'tests/Invoke-LegacyFixture.ps1'
+      - 'tests/ReleaseInventory.psm1'
 
 permissions: {}
 
@@ -50,6 +55,12 @@ jobs:
           Path: tests-baseline
           Version: 6.1.0
 
+      - name: Test the legacy lane guard and verdict
+        uses: PSModule/Invoke-Pester@4ff33199141fdf22568990b6107fe3148ae93a1c  # v5.1.0
+        with:
+          Path: tests/LegacyCase.Tests.ps1
+          Version: 6.1.0
+
   WhatIf:
     name: Run the real composite in WhatIf mode with a read-only token
     runs-on: ubuntu-24.04
@@ -76,7 +87,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $releases = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases" --jq '.[] | "\(.id) \(.tag_name)"'
+          if ($LASTEXITCODE -ne 0) { throw 'The release read failed.' }
           $tags = gh api --paginate "repos/$env:GITHUB_REPOSITORY/tags" --jq '.[] | "\(.name) \(.commit.sha)"'
+          if ($LASTEXITCODE -ne 0) { throw 'The tag read failed.' }
           $state = @($releases) + @($tags) -join ';'
           Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "state=$state"
 
@@ -99,6 +112,8 @@ jobs:
           BEFORE: ${{ steps.before.outputs.state }}
         run: |
           $releases = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases" --jq '.[] | "\(.id) \(.tag_name)"'
+          if ($LASTEXITCODE -ne 0) { throw 'The release read failed.' }
           $tags = gh api --paginate "repos/$env:GITHUB_REPOSITORY/tags" --jq '.[] | "\(.name) \(.commit.sha)"'
+          if ($LASTEXITCODE -ne 0) { throw 'The tag read failed.' }
           $state = @($releases) + @($tags) -join ';'
           if ($state -cne $env:BEFORE) { throw 'The WhatIf preview changed the release or tag inventory.' }
