@@ -56,10 +56,12 @@ jobs:
           Version: 6.1.0
 
       - name: Test the legacy lane guard and verdict
-        uses: PSModule/Invoke-Pester@4ff33199141fdf22568990b6107fe3148ae93a1c  # v5.1.0
-        with:
-          Path: tests/LegacyCase.Tests.ps1
-          Version: 6.1.0
+        shell: pwsh
+        run: |
+          Install-PSResource -Name Pester -Version 6.1.0 -Repository PSGallery -TrustRepository
+          Import-Module Pester -RequiredVersion 6.1.0
+          $result = Invoke-Pester -Path tests/LegacyCase.Tests.ps1 -Output Detailed -PassThru
+          if ($result.FailedCount -gt 0 -or $result.TotalCount -eq 0) { throw 'The lane tests failed.' }
 
   WhatIf:
     name: Run the real composite in WhatIf mode with a read-only token
