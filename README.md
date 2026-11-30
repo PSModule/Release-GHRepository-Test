@@ -22,11 +22,53 @@ Use **Verify the fixture result** or its PR report as the verdict. The overall r
 
 Start with `staged` to publish a stable release at fixture `main`. Run `missing-decision` and `configured-default` only when `main` points to a published stable release. After a maintenance merge or a case that did not publish, use another explicit patch case to establish a new baseline. Keep test tags and releases as evidence. Use a new case instead of rerunning a push that already published.
 
+## Legacy baseline
+
+This layer follows fixture PR #3 and comes before the producer layers and the live comparison. [`Legacy-Baseline.yml`](.github/workflows/Legacy-Baseline.yml) verifies the published v2.0.3 (`750abed0ecab02394554b610dc3aa191e75e3248`) on pull requests with no write token and no release write. It never publishes.
+
+| Job | Evidence |
+| --- | --- |
+| `Simulated` | Runs the unchanged `src/main.ps1` from the pinned checkout. A synthetic merged-PR event drives it. `gh` and `git` are doubles that answer the two read calls and record every other call as a write. Tests: [`tests-baseline`](tests-baseline). The real GitHub module supplies `LogGroup`. |
+| `WhatIf` | Runs the real composite with `WhatIf: true` and a `contents: read` token. It compares the release and tag inventory before and after. |
+
+The `Simulated` job covers these scenarios with the legacy inputs (`AutoPatching`, `AutoCleanup` and both alias tags off, `PatchLabels: release:patch`): explicit patch, first stable tag `v0.0.1` and a bump of the latest tag, preview with no writes, the `NoRelease` skip, an unnamespaced `major` label that overrides the patch label, and unmerged or non-main PRs. It also shows what the default inputs do: auto-patching, `release:skip` ignored, alias tags moved with `git tag -f`, and a configuration file that overrides the inputs.
+
+Known v2.0.3 behavior that the candidate changes on purpose:
+
+- With `AutoPatching` off (the lane setting) and no deciding label, the "Skipping release creation" branch does not skip. It only leaves its `LogGroup` block, and the script attempts the unchanged version (`v0.0.0` on an empty inventory, or the latest tag again, which `gh` rejects). This is command evidence from the doubles. The released defaults (`AutoPatching` on) patch without a label. The candidate requires a decision.
+- `release:skip` is unknown to v2.0.3. With auto-patching on, it still releases.
+- The source of a release is the tip of `main` when `gh release create` runs. The doubles cannot show it. Only a hosted write run in the isolated legacy repository can.
+
+The legacy lane below provides the hosted write evidence: one stable tag at the exact squash commit. The staged plan and the push CI gate exist only in the candidate. No legacy equivalent exists for those cases, so the baseline does not cover them. The doubles prove the logic only. They do not prove GitHub permissions, tag targets or the git push.
+
+Run the baseline locally with the pinned checkout:
+
+```powershell
+git clone https://github.com/PSModule/Release-GHRepository.git "$env:TEMP/legacy-action"
+git -C "$env:TEMP/legacy-action" checkout 750abed0ecab02394554b610dc3aa191e75e3248
+Install-PSResource -Name GitHub, PSSemVer, powershell-yaml -TrustRepository
+$env:LEGACY_ACTION_PATH = "$env:TEMP/legacy-action"
+Invoke-Pester -Path .\tests-baseline
+```
+
 ## Maintain the suite
 
 [`tests/FixtureContract.json`](tests/FixtureContract.json) lists the supported cases and their labels. Shelly opens a same-repository PR from `release-fixture/<run-id>-<attempt>` to `main`. It adds `tests/cases/<run-id>-<attempt>.json` with `scenario` and `candidate`. On a push, the suite selects a case only from the Shelly PR merged at that commit. Other PRs and pushes run the fixture tests but do not run the action.
 
 [`Release-Test.yml`](.github/workflows/Release-Test.yml) checks out the public producer at the exact candidate SHA and runs the local action. Only the Publish job can write fixture tags and releases. Only the Verify job can add reports to the fixture PR. The fixture does not mint or use Shelly's token. Never add app credentials or real release data to this repository.
+
+## Legacy lane
+
+[`Legacy-Release-Test.yml`](.github/workflows/Legacy-Release-Test.yml) tests the published v2.0.3 composite (`PSModule/Release-GHRepository@750abed0ecab02394554b610dc3aa191e75e3248`) on a real merged pull request. It runs only in the separate repository `PSModule/Release-GHRepository-Test-Legacy`. This repository does not publish through it. The legacy repository is not provisioned yet.
+
+Requirements for the legacy repository:
+
+- Create it as a separate repository with exactly the same `main` as this repository at provisioning time. Pin its numeric ID after creation.
+- Keep its release and tag inventory empty before the case. The workflow stops if a release or tag exists, or if `main` is not the squash commit.
+- Use normal review. Do not merge any other PR while the case runs. `gh release create` tags the current tip of `main`, so a concurrent merge breaks the case.
+- Shelly opens `release-fixture/<run-id>-<attempt>` with `release:patch` as the only label. v2.0.3 also reads `major`, `breaking`, `minor`, `feature` and `NoRelease`, so any other label fails the case. `Select` also fails if `.github/auto-release.yml` exists at the squash, because v2.0.3 lets that file override the workflow inputs. The PR adds only `tests/cases/<run-id>-<attempt>.json` with `{"scenario":"one-step","candidate":"750abed0ecab02394554b610dc3aa191e75e3248"}`. A verified single-parent squash must contain the same file.
+
+Read-only jobs select the case, test the exact squash commit, and gate on current `main` and the empty inventory. Only `Publish` has `contents: write`. It uses only `GITHUB_TOKEN`, with `AutoPatching`, `AutoCleanup`, and the alias tags turned off. v2.0.3 runs `git push origin --tags`, which fails without credentials, so only `Publish` persists the job token at checkout. `Verify` expects one new stable `v<major>.<minor>.<patch>` release and tag at the squash commit. It reports a schema 2 `release-fixture-result` comment on the PR.
 
 Run the case selection and inventory tests without GitHub credentials:
 
