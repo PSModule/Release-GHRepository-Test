@@ -1,4 +1,5 @@
-$script:LegacyRepository = 'PSModule/Release-GHRepository-Test-Legacy'
+$script:Repository = 'PSModule/Release-GHRepository-Test'
+$script:RepositoryId = 1477027955
 $script:LegacyCandidate = '750abed0ecab02394554b610dc3aa191e75e3248'
 
 function Get-LegacyFixtureCase {
@@ -36,8 +37,8 @@ function Get-LegacyFixtureCase {
         [string] $SquashCase
     )
 
-    if ($Repository -cne $script:LegacyRepository) {
-        throw "Only [$script:LegacyRepository] can publish a legacy fixture."
+    if ($Repository -cne $script:Repository -or $RepositoryId -ne $script:RepositoryId) {
+        throw "Only [$script:Repository] can publish a legacy fixture."
     }
     $pullRequest = $EventPayload.pull_request
     if ($EventPayload.action -cne 'closed' -or $pullRequest -isnot [System.Collections.IDictionary] -or
@@ -46,7 +47,7 @@ function Get-LegacyFixtureCase {
     }
     if ($RepositoryId -le 0 -or $pullRequest.base.repo.id -ne $RepositoryId -or $pullRequest.head.repo.id -ne $RepositoryId -or
         $pullRequest.base.repo.full_name -cne $Repository -or $pullRequest.head.repo.full_name -cne $Repository) {
-        throw 'The pull request head and base must be the same legacy repository, by name and numeric ID.'
+        throw 'The pull request head and base must be this repository, by name and numeric ID.'
     }
     if ($pullRequest.user.id -ne 314722336 -or $pullRequest.user.login -cne 'psmodule-s-shelly[bot]') {
         throw 'Only Shelly can open a legacy fixture case.'
@@ -93,12 +94,33 @@ function Get-LegacyFixtureCase {
     }
 }
 
-function Assert-LegacyPublicationReady {
+function Test-LegacyCase {
     <#
     .SYNOPSIS
-    Verifies that main is still the squash commit and that no release or tag exists yet.
+    Tells whether a case file pins the published legacy action, so the legacy lane owns the case.
     #>
     [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [string] $CaseJson
+    )
+
+    try { $case = ConvertFrom-Json -InputObject $CaseJson -AsHashtable -NoEnumerate } catch { return $false }
+    $case -is [System.Collections.IDictionary] -and $case.candidate -is [string] -and $case.candidate -ceq $script:LegacyCandidate
+}
+
+function Get-LegacyExpectedTag {
+    <#
+    .SYNOPSIS
+    Checks that main is still the squash commit and returns the tag that v2.0.3 must create.
+
+    .DESCRIPTION
+    The repository also holds candidate releases, so the inventory is not empty. v2.0.3 bumps the patch
+    number of the latest release, or starts at v0.0.1 when there is none. The new tag must not exist yet.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
     param(
         [Parameter(Mandatory)]
         [string] $MainSha,
@@ -107,44 +129,28 @@ function Assert-LegacyPublicationReady {
         [string] $Source,
 
         [Parameter(Mandatory)]
-        [System.Collections.IDictionary] $Inventory
+        [System.Collections.IDictionary] $Inventory,
+
+        [AllowEmptyString()]
+        [string] $LatestTag = ''
     )
 
     if ($MainSha -cne $Source) { throw "Main moved from [$Source] to [$MainSha]. Do not publish." }
-    if (@($Inventory.tags).Count -ne 0 -or @($Inventory.releases).Count -ne 0) {
-        throw 'The legacy repository must have no release or tag before publication.'
+
+    $expected = if ([string]::IsNullOrEmpty($LatestTag)) {
+        if (@($Inventory.releases).Count -ne 0) { throw 'The inventory has releases but GitHub reports no latest release.' }
+        'v0.0.1'
+    } else {
+        $version = [regex]::Match($LatestTag, '\Av([0-9]+)\.([0-9]+)\.([0-9]+)\z')
+        if (-not $version.Success) { throw "The latest release tag [$LatestTag] is not a stable v<major>.<minor>.<patch> tag." }
+        'v{0}.{1}.{2}' -f $version.Groups[1].Value, $version.Groups[2].Value, ([bigint] $version.Groups[3].Value + 1)
     }
+    if (@($Inventory.tags | Where-Object name -CEQ $expected).Count -ne 0 -or
+        @($Inventory.releases | Where-Object tag -CEQ $expected).Count -ne 0) {
+        throw "The tag or release [$expected] already exists. Do not publish."
+    }
+    $expected
 }
 
-function Get-LegacyObservedTag {
-    <#
-    .SYNOPSIS
-    Returns the one stable tag that publication added, after checking the whole inventory.
-    #>
-    [CmdletBinding()]
-    [OutputType([string])]
-    param(
-        [Parameter(Mandatory)]
-        [string] $Source,
+Export-ModuleMember -Function Get-LegacyFixtureCase, Get-LegacyExpectedTag, Test-LegacyCase
 
-        [Parameter(Mandatory)]
-        [System.Collections.IDictionary] $After
-    )
-
-    $tags = @($After.tags)
-    $releases = @($After.releases)
-    if ($tags.Count -ne 1 -or $releases.Count -ne 1) {
-        throw "Expected exactly one new tag and one new release, found [$($tags.Count)] and [$($releases.Count)]."
-    }
-    $name = [string] $tags[0].name
-    if ($name -cnotmatch '\Av[0-9]+\.[0-9]+\.[0-9]+\z' -or $tags[0].sha -cne $Source) {
-        throw "Expected one stable tag at the squash commit [$Source], found [$name]."
-    }
-    if ($releases[0].tag -cne $name -or $releases[0].id -le 0 -or
-        $releases[0].draft -ne $false -or $releases[0].prerelease -ne $false) {
-        throw "Expected one stable release for [$name]."
-    }
-    $name
-}
-
-Export-ModuleMember -Function Get-LegacyFixtureCase, Assert-LegacyPublicationReady, Get-LegacyObservedTag

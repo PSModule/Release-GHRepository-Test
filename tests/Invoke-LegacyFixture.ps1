@@ -10,8 +10,9 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'ReleaseInventory.psm1')
 Import-Module (Join-Path $PSScriptRoot 'LegacyCase.psm1')
 
-if ($env:GITHUB_REPOSITORY -cne 'PSModule/Release-GHRepository-Test-Legacy' -or $env:GITHUB_EVENT_NAME -cne 'pull_request') {
-    throw 'This suite runs only for pull requests in PSModule/Release-GHRepository-Test-Legacy.'
+if ($env:GITHUB_REPOSITORY -cne 'PSModule/Release-GHRepository-Test' -or $env:GITHUB_REPOSITORY_ID -ne '1477027955' -or
+    $env:GITHUB_EVENT_NAME -cne 'pull_request') {
+    throw 'This suite runs only for pull requests in PSModule/Release-GHRepository-Test.'
 }
 $repository = $env:GITHUB_REPOSITORY
 
@@ -74,11 +75,17 @@ if ($Stage -ceq 'Select') {
     $squash = [string] $pullRequest.merge_commit_sha
     if (-not $caseId -or $squash -cnotmatch '\A[0-9a-f]{40}\z') { throw 'The pull request does not identify a case and squash commit.' }
 
+    $squashCase = Get-CaseFile -Id $caseId -Ref $squash
+    if (-not (Test-LegacyCase -CaseJson $squashCase)) {
+        Write-Information "Case [$caseId] is not pinned to the legacy action. The candidate lane owns it." -InformationAction Continue
+        return
+    }
+
     $commit = gh api "repos/$repository/commits/$squash" | ConvertFrom-Json -AsHashtable
     if ($LASTEXITCODE -ne 0) { throw "Could not read the squash commit [$squash]." }
     $case = Get-LegacyFixtureCase -EventPayload $eventPayload -Repository $repository `
         -RepositoryId ([long] $env:GITHUB_REPOSITORY_ID) -Commit $commit -CommitFiles @($commit.files) `
-        -HeadCase (Get-CaseFile -Id $caseId -Ref $pullRequest.head.sha) -SquashCase (Get-CaseFile -Id $caseId -Ref $squash)
+        -HeadCase (Get-CaseFile -Id $caseId -Ref $pullRequest.head.sha) -SquashCase $squashCase
 
     # v2.0.3 lets this file override the workflow inputs. The path uses a backslash by default.
     foreach ($configuration in '.github/auto-release.yml', '.github\auto-release.yml') {
@@ -98,9 +105,17 @@ if ($Stage -ceq 'Select') {
 
 if ($Stage -ceq 'Gate') {
     $inventory = Get-ReleaseInventory
-    Assert-LegacyPublicationReady -MainSha (Get-MainSha) -Source $env:FIXTURE_SOURCE -Inventory $inventory
+    $latestTag = ''
+    if (@($inventory.releases).Count -gt 0) {
+        $latestTag = gh api "repos/$repository/releases/latest" --jq .tag_name
+        if ($LASTEXITCODE -ne 0) { throw 'Could not read the latest release.' }
+    }
+    $expectedTag = Get-LegacyExpectedTag -MainSha (Get-MainSha) -Source $env:FIXTURE_SOURCE -Inventory $inventory -LatestTag $latestTag
     if ($env:GITHUB_OUTPUT) {
-        Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "before=$(Get-ReleaseInventoryFingerprint -Inventory $inventory)"
+        Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value @(
+            "before=$(Get-ReleaseInventoryFingerprint -Inventory $inventory)"
+            "expectedTag=$expectedTag"
+        )
     }
     return
 }
@@ -132,7 +147,8 @@ try {
     if ((Get-MainSha) -cne $report.source) { throw 'Main moved during the run.' }
 
     $after = Get-ReleaseInventory
-    $tag = Get-LegacyObservedTag -Source $report.source -After $after
+    $tag = $env:FIXTURE_EXPECTED_TAG
+    if ($tag -cnotmatch '\Av[0-9]+\.[0-9]+\.[0-9]+\z') { throw 'The gate did not supply a stable expected tag.' }
     Assert-ReleaseInventory -Before $env:FIXTURE_BEFORE -After $after -Source $report.source -ExpectedTag $tag
     $report.tag = $tag
     $report.oracle = 'success'

@@ -1,7 +1,7 @@
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot 'LegacyCase.psm1') -Force
 
-    $script:repository = 'PSModule/Release-GHRepository-Test-Legacy'
+    $script:repository = 'PSModule/Release-GHRepository-Test'
     $script:candidate = '750abed0ecab02394554b610dc3aa191e75e3248'
     $script:squash = 'c' * 40
     $script:workflow = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\.github\workflows\Legacy-Release-Test.yml') -Raw
@@ -12,15 +12,15 @@ Describe 'Legacy fixture case' {
         $caseFile = "{`"scenario`":`"one-step`",`"candidate`":`"$candidate`"}"
         $script:arguments = @{
             Repository   = $repository
-            RepositoryId = 77
+            RepositoryId = 1477027955
             EventPayload = @{
                 action       = 'closed'
                 pull_request = @{
                     number           = 3
                     merged           = $true
                     user             = @{ id = 314722336; login = 'psmodule-s-shelly[bot]' }
-                    base             = @{ ref = 'main'; repo = @{ id = 77; full_name = $repository } }
-                    head             = @{ ref = 'release-fixture/123-1'; sha = 'b' * 40; repo = @{ id = 77; full_name = $repository } }
+                    base             = @{ ref = 'main'; repo = @{ id = 1477027955; full_name = $repository } }
+                    head             = @{ ref = 'release-fixture/123-1'; sha = 'b' * 40; repo = @{ id = 1477027955; full_name = $repository } }
                     labels           = @(@{ name = 'release:patch' })
                     merge_commit_sha = $squash
                 }
@@ -46,8 +46,11 @@ Describe 'Legacy fixture case' {
         $case.Scenario | Should -BeExactly 'one-step'
     }
 
-    It 'rejects the candidate repository' {
-        $arguments.Repository = 'PSModule/Release-GHRepository-Test'
+    It 'rejects another repository or repository ID' {
+        $arguments.Repository = 'PSModule/Release-GHRepository-Test-Legacy'
+        { Get-LegacyFixtureCase @arguments } | Should -Throw '*Only*'
+        $arguments.Repository = $repository
+        $arguments.RepositoryId = 77
         { Get-LegacyFixtureCase @arguments } | Should -Throw '*Only*'
     }
 
@@ -94,39 +97,47 @@ Describe 'Legacy fixture case' {
     }
 }
 
-Describe 'Legacy publication gate and verdict' {
-    It 'requires main at the squash and an empty inventory' {
-        $empty = @{ tags = @(); releases = @() }
-        { Assert-LegacyPublicationReady -MainSha $squash -Source $squash -Inventory $empty } | Should -Not -Throw
-        { Assert-LegacyPublicationReady -MainSha ('d' * 40) -Source $squash -Inventory $empty } | Should -Throw '*moved*'
-        { Assert-LegacyPublicationReady -MainSha $squash -Source $squash -Inventory @{
-                tags = @(@{ name = 'v0.0.1'; sha = $squash }); releases = @()
-            } } | Should -Throw '*no release or tag*'
+Describe 'Legacy case routing' {
+    It 'owns only cases pinned to the published legacy action' {
+        Test-LegacyCase -CaseJson "{`"scenario`":`"one-step`",`"candidate`":`"$candidate`"}" | Should -BeTrue
+        Test-LegacyCase -CaseJson ('{"scenario":"one-step","candidate":"' + ('f' * 40) + '"}') | Should -BeFalse
+        Test-LegacyCase -CaseJson 'not json' | Should -BeFalse
+        Test-LegacyCase -CaseJson '[]' | Should -BeFalse
+    }
+}
+
+Describe 'Legacy publication gate' {
+    BeforeEach {
+        $script:inventory = @{
+            tags     = @(@{ name = 'v1.2.9'; sha = 'a' * 40 }, @{ name = 'v1.2.10'; sha = 'b' * 40 })
+            releases = @(@{ tag = 'v1.2.9'; id = 1; draft = $false; prerelease = $false }, @{ tag = 'v1.2.10'; id = 2; draft = $false; prerelease = $false })
+        }
     }
 
-    Context 'observed tag' {
-        BeforeEach {
-            $script:after = @{
-                tags     = @(@{ name = 'v0.0.1'; sha = $squash })
-                releases = @(@{ tag = 'v0.0.1'; id = 9; draft = $false; prerelease = $false })
+    It 'starts at v0.0.1 in an empty inventory' {
+        Get-LegacyExpectedTag -MainSha $squash -Source $squash -Inventory @{ tags = @(); releases = @() } |
+            Should -BeExactly 'v0.0.1'
+    }
+
+    It 'bumps the patch number of the latest release numerically' {
+        Get-LegacyExpectedTag -MainSha $squash -Source $squash -Inventory $inventory -LatestTag 'v1.2.10' |
+            Should -BeExactly 'v1.2.11'
+    }
+
+    It 'rejects <Name>' -ForEach @(
+        @{ Name = 'a main that moved'; Change = { $script:main = 'd' * 40 } }
+        @{ Name = 'a latest tag that is not stable'; Change = { $script:latest = 'v1.2.3-beta1' } }
+        @{ Name = 'releases without a latest release'; Change = { $script:latest = '' } }
+        @{ Name = 'an existing tag for the next version'; Change = { $inventory.tags += @{ name = 'v1.2.11'; sha = 'c' * 40 } } }
+        @{ Name = 'an existing release for the next version'; Change = {
+                $inventory.releases += @{ tag = 'v1.2.11'; id = 3; draft = $true; prerelease = $false }
             }
         }
-
-        It 'returns the one stable tag at the squash' {
-            Get-LegacyObservedTag -Source $squash -After $after | Should -BeExactly 'v0.0.1'
-        }
-
-        It 'rejects <Name>' -ForEach @(
-            @{ Name = 'a tag at another commit'; Change = { $after.tags[0].sha = 'd' * 40 } }
-            @{ Name = 'an alias tag'; Change = { $after.tags += @{ name = 'v0'; sha = $squash } } }
-            @{ Name = 'a prerelease'; Change = { $after.releases[0].prerelease = $true } }
-            @{ Name = 'a draft'; Change = { $after.releases[0].draft = $true } }
-            @{ Name = 'no release'; Change = { $after.releases = @() } }
-            @{ Name = 'a release for another tag'; Change = { $after.releases[0].tag = 'v0.0.2' } }
-        ) {
-            & $Change
-            { Get-LegacyObservedTag -Source $squash -After $after } | Should -Throw
-        }
+    ) {
+        $script:main = $squash
+        $script:latest = 'v1.2.10'
+        & $Change
+        { Get-LegacyExpectedTag -MainSha $main -Source $squash -Inventory $inventory -LatestTag $latest } | Should -Throw
     }
 }
 
@@ -154,8 +165,14 @@ Describe 'Legacy workflow contract' {
         $workflow | Should -Not -Match 'pull_request_target|workflow_dispatch|\bpush:'
     }
 
-    It 'guards on the exact legacy repository, merged Shelly case, and main' {
-        foreach ($guard in "github.repository == 'PSModule/Release-GHRepository-Test-Legacy'",
+    It 'shares the candidate lane concurrency group and runs jobs only for legacy cases' {
+        $workflow | Should -Match '(?m)^  group: Release-GHRepository-Test$'
+        ([regex]::Matches($workflow, "needs\.Select\.outputs\.caseId != ''")).Count | Should -BeGreaterOrEqual 3
+    }
+
+    It 'guards on this repository, a merged Shelly case, and main' {
+        foreach ($guard in "github.repository == 'PSModule/Release-GHRepository-Test'",
+            "github.repository_id == '1477027955'",
             "github.event.action == 'closed'", 'github.event.pull_request.merged == true',
             'head.repo.id == github.event.pull_request.base.repo.id', 'user.id == 314722336',
             "'psmodule-s-shelly[bot]'", "'release-fixture/'") {

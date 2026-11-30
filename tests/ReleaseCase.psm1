@@ -59,6 +59,8 @@ function Get-ReleaseFixtureCase {
     if ($case.candidate -isnot [string] -or $case.candidate -cnotmatch '\A[0-9a-f]{40}\z' -or $case.candidate -ceq ('0' * 40)) {
         throw "Case [$caseId] must pin a full lowercase candidate SHA."
     }
+    # The published legacy action has no Mode or plan inputs. Legacy-Release-Test.yml owns these cases.
+    if ($case.candidate -ceq '750abed0ecab02394554b610dc3aa191e75e3248') { return }
     if ($EventName -ceq 'push' -and $case.scenario -ceq 'missing-decision') {
         throw 'Close the missing-decision pull request without merging it.'
     }
