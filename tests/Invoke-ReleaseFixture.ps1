@@ -9,9 +9,9 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'ReleaseInventory.psm1')
 
-if ($env:GITHUB_REPOSITORY -cne 'PSModule/Release-GHRepository-Test' -or
+if ($env:GITHUB_REPOSITORY -cne 'PSModule/Release-GHRepository-Test' -or $env:GITHUB_REPOSITORY_ID -ne '1477027955' -or
     $env:GITHUB_EVENT_NAME -cnotin @('pull_request', 'push') -or
-    $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$') {
+    $env:GITHUB_SHA -cnotmatch '\A[0-9a-f]{40}\z') {
     throw 'This suite runs only for PRs and pushes in PSModule/Release-GHRepository-Test.'
 }
 
@@ -54,17 +54,35 @@ function Get-ReleaseInventory {
     }
 }
 
-$scenario = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Scenario.txt') -Raw).Trim()
-if ($scenario -cnotin @('idle', 'preview', 'staged', 'one-step', 'configured-default', 'missing-decision', 'skip', 'ci-failure')) {
-    throw "Unknown release fixture scenario [$scenario]."
-}
+$isPush = $env:GITHUB_EVENT_NAME -ceq 'push'
+$eventPayload = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json -AsHashtable
 
 if ($Stage -ceq 'Prepare') {
+    Import-Module (Join-Path $PSScriptRoot 'ReleaseCase.psm1')
+    $pullRequests = if ($isPush) {
+        if ($eventPayload.ref -cne 'refs/heads/main' -or $eventPayload.after -cne $env:GITHUB_SHA -or $eventPayload.deleted) {
+            throw 'The push must identify an exact fixture commit on main.'
+        }
+        Get-GitHubCollection -Resource "repos/$env:GITHUB_REPOSITORY/commits/$env:GITHUB_SHA/pulls"
+    } else {
+        $eventPayload.pull_request
+    }
+    $case = Get-ReleaseFixtureCase -Path $PSScriptRoot -EventName $env:GITHUB_EVENT_NAME -Source $env:GITHUB_SHA `
+        -PullRequests @($pullRequests | Where-Object { $_ })
+    if (-not $case) {
+        Write-Information 'No active release case. Run only the fixture tests.' -InformationAction Continue
+        return
+    }
+
     $before = Get-ReleaseInventoryFingerprint -Inventory (Get-ReleaseInventory)
-    $defaultBump = if ($scenario -ceq 'configured-default') { 'patch' } else { 'none' }
-    $whatIf = if ($scenario -cin @('idle', 'preview')) { 'true' } else { 'false' }
+    $defaultBump = if ($case.Scenario -ceq 'configured-default') { 'patch' } else { 'none' }
+    $whatIf = if ($case.Scenario -ceq 'preview') { 'true' } else { 'false' }
     Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value @(
-        "scenario=$scenario"
+        "caseId=$($case.Id)"
+        "candidate=$($case.Candidate)"
+        "scenario=$($case.Scenario)"
+        "pullRequest=$($case.PullRequest)"
+        "head=$($case.Head)"
         "before=$before"
         "defaultBump=$defaultBump"
         "whatIf=$whatIf"
@@ -72,15 +90,16 @@ if ($Stage -ceq 'Prepare') {
     return
 }
 
-$isPush = $env:GITHUB_EVENT_NAME -ceq 'push'
-$eventPayload = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json -AsHashtable
+$scenario = $env:FIXTURE_SCENARIO
 $report = [ordered]@{
-    schema       = 1
+    schema       = 2
+    caseId       = $env:FIXTURE_CASE_ID
+    candidate    = $env:FIXTURE_CANDIDATE
     scenario     = $scenario
     event        = $env:GITHUB_EVENT_NAME
     activity     = $eventPayload.action
     source       = $env:GITHUB_SHA
-    head         = $eventPayload.pull_request.head.sha
+    head         = $env:FIXTURE_HEAD
     run          = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
     attempt      = $env:GITHUB_RUN_ATTEMPT
     plan         = $env:FIXTURE_PLAN
@@ -91,18 +110,22 @@ $report = [ordered]@{
     testedSource = $env:FIXTURE_TESTED_SHA
     publish      = $env:FIXTURE_PUBLISH
     tag          = $null
+    oracle       = 'failure'
     verified     = $false
 }
 
 try {
     $expectMissing = $scenario -ceq 'missing-decision'
-    $expectSkip = $scenario -cin @('idle', 'skip')
+    $expectSkip = $scenario -ceq 'skip'
     $expectFailure = $isPush -and $scenario -ceq 'ci-failure'
     $expectPublish = $isPush -and -not ($expectMissing -or $expectSkip -or $expectFailure)
 
     $planResult = if ($expectMissing) { 'failure' } else { 'success' }
     if ($report.plan -cne $planResult -or $env:FIXTURE_CALCULATE -cne $planResult) {
         throw "Expected the Calculate step and Plan job to report [$planResult]."
+    }
+    if ($expectMissing -and $env:FIXTURE_CONTROL -cne 'true') {
+        throw 'The missing-decision case must first calculate a release with a configured default.'
     }
     if ($expectMissing -or $expectSkip) {
         $expectedDecision = if ($expectMissing) { '' } else { 'skip' }
@@ -136,25 +159,13 @@ try {
     }
     Assert-ReleaseInventory -Before $env:FIXTURE_BEFORE -After (Get-ReleaseInventory) -Source $report.source -ExpectedTag $expectedTag
     $report.tag = $expectedTag
+    $report.oracle = 'success'
     $report.verified = $true
 } finally {
     $body = @('<!-- release-fixture-result -->', '```json', (ConvertTo-Json $report -Compress), '```') -join "`n"
     Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $body
 
-    $pullRequest = $eventPayload.pull_request.number
-    if ($isPush -and $scenario -cne 'idle') {
-        $mergedPullRequests = @(
-            Get-GitHubCollection -Resource "repos/$env:GITHUB_REPOSITORY/commits/$env:GITHUB_SHA/pulls" |
-                Where-Object {
-                    $_.merged_at -and $_.merge_commit_sha -ceq $env:GITHUB_SHA -and
-                    $_.head.repo.full_name -ceq $env:GITHUB_REPOSITORY -and $_.base.ref -ceq 'main'
-                }
-        )
-        if ($mergedPullRequests.Count -ne 1) { throw 'Expected one merged fixture PR at the pushed commit.' }
-        $pullRequest = $mergedPullRequests[0].number
-    }
-    if ($pullRequest) {
-        gh api --method POST "repos/$env:GITHUB_REPOSITORY/issues/$pullRequest/comments" -f "body=$body" --silent
-        if ($LASTEXITCODE -ne 0) { throw "Could not report the fixture result on PR [$pullRequest]." }
-    }
+    $pullRequest = $env:FIXTURE_PR
+    gh api --method POST "repos/$env:GITHUB_REPOSITORY/issues/$pullRequest/comments" -f "body=$body" --silent
+    if ($LASTEXITCODE -ne 0) { throw "Could not report the fixture result on PR [$pullRequest]." }
 }
