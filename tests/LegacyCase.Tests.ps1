@@ -61,6 +61,10 @@ Describe 'Legacy fixture case' {
         @{ Name = 'a non-numeric run ID'; Change = { $arguments.EventPayload.pull_request.head.ref = 'release-fixture/abc-1' } }
         @{ Name = 'another release label'; Change = { $arguments.EventPayload.pull_request.labels = @(@{ name = 'release:minor' }) } }
         @{ Name = 'a second release label'; Change = { $arguments.EventPayload.pull_request.labels += @{ name = 'release:skip' } } }
+        @{ Name = 'a legacy major label'; Change = { $arguments.EventPayload.pull_request.labels += @{ name = 'major' } } }
+        @{ Name = 'a legacy feature label'; Change = { $arguments.EventPayload.pull_request.labels += @{ name = 'feature' } } }
+        @{ Name = 'a legacy ignore label'; Change = { $arguments.EventPayload.pull_request.labels += @{ name = 'NoRelease' } } }
+        @{ Name = 'an unrelated extra label'; Change = { $arguments.EventPayload.pull_request.labels += @{ name = 'documentation' } } }
         @{ Name = 'a missing label'; Change = { $arguments.EventPayload.pull_request.labels = @() } }
         @{ Name = 'an unverified squash'; Change = { $arguments.Commit.commit.verification.verified = $false } }
         @{ Name = 'a merge commit with two parents'; Change = { $arguments.Commit.parents += @{ sha = 'd' * 40 } } }

@@ -80,6 +80,11 @@ if ($Stage -ceq 'Select') {
         -RepositoryId ([long] $env:GITHUB_REPOSITORY_ID) -Commit $commit -CommitFiles @($commit.files) `
         -HeadCase (Get-CaseFile -Id $caseId -Ref $pullRequest.head.sha) -SquashCase (Get-CaseFile -Id $caseId -Ref $squash)
 
+    # v2.0.3 lets this file override the workflow inputs. The path uses a backslash by default.
+    foreach ($configuration in '.github/auto-release.yml', '.github\auto-release.yml') {
+        if (Test-Path -LiteralPath $configuration) { throw "The legacy configuration [$configuration] must not exist." }
+    }
+
     Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value @(
         "caseId=$($case.Id)"
         "candidate=$($case.Candidate)"

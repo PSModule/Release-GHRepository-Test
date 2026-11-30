@@ -63,9 +63,9 @@ function Get-LegacyFixtureCase {
 
     if ($pullRequest.labels -isnot [array]) { throw 'GitHub did not return labels for the pull request.' }
     $labels = @($pullRequest.labels | ForEach-Object { $_.name })
-    $releaseLabels = @($labels | Where-Object { $_ -like 'release:*' })
-    if ($releaseLabels.Count -ne 1 -or $releaseLabels[0] -cne 'release:patch' -or $labels -contains 'NoRelease') {
-        throw 'The legacy fixture requires exactly the [release:patch] release label.'
+    # v2.0.3 also reads unnamespaced labels such as major, breaking, minor, feature and NoRelease.
+    if ($labels.Count -ne 1 -or $labels[0] -cne 'release:patch') {
+        throw 'The legacy fixture requires [release:patch] as the only label.'
     }
 
     if ($Commit.sha -cne $squash -or @($Commit.parents).Count -ne 1 -or $Commit.commit.verification.verified -ne $true) {
