@@ -22,6 +22,35 @@ Use **Verify the fixture result** or its PR report as the verdict. The overall r
 
 Start with `staged` to publish a stable release at fixture `main`. Run `missing-decision` and `configured-default` only when `main` points to a published stable release. After a maintenance merge or a case that did not publish, use another explicit patch case to establish a new baseline. Keep test tags and releases as evidence. Use a new case instead of rerunning a push that already published.
 
+## Legacy baseline
+
+This layer follows fixture PR #3 and comes before the producer layers and the live comparison. [`Legacy-Baseline.yml`](.github/workflows/Legacy-Baseline.yml) verifies the published v2.0.3 (`750abed0ecab02394554b610dc3aa191e75e3248`) on pull requests with no write token and no release write. It never publishes.
+
+| Job | Evidence |
+| --- | --- |
+| `Simulated` | Runs the unchanged `src/main.ps1` from the pinned checkout. A synthetic merged-PR event drives it. `gh` and `git` are doubles that answer the two read calls and record every other call as a write. Tests: [`tests-baseline`](tests-baseline). The real GitHub module supplies `LogGroup`. |
+| `WhatIf` | Runs the real composite with `WhatIf: true` and a `contents: read` token. It compares the release and tag inventory before and after. |
+
+The `Simulated` job covers these scenarios with the legacy inputs (`AutoPatching`, `AutoCleanup` and both alias tags off, `PatchLabels: release:patch`): explicit patch, first stable tag `v0.0.1` and a bump of the latest tag, preview with no writes, the `NoRelease` skip, an unnamespaced `major` label that overrides the patch label, and unmerged or non-main PRs. It also shows what the default inputs do: auto-patching, `release:skip` ignored, alias tags moved with `git tag -f`, and a configuration file that overrides the inputs.
+
+Known v2.0.3 behavior that the candidate changes on purpose:
+
+- A PR with no deciding label does not skip. The "Skipping release creation" branch only leaves its `LogGroup` block. The script releases the unchanged version (`v0.0.0` on an empty inventory, or the latest tag again, which `gh` rejects). The candidate requires a decision.
+- `release:skip` is unknown to v2.0.3. With auto-patching on, it still releases.
+- The source of a release is the tip of `main` when `gh release create` runs. The doubles cannot show it. Only a hosted write run in the isolated legacy repository can.
+
+The legacy lane below provides the hosted write evidence: one stable tag at the exact squash commit. The staged plan and the push CI gate exist only in the candidate. No legacy equivalent exists for those cases, so the baseline does not cover them. The doubles prove the logic only. They do not prove GitHub permissions, tag targets or the git push.
+
+Run the baseline locally with the pinned checkout:
+
+```powershell
+git clone https://github.com/PSModule/Release-GHRepository.git "$env:TEMP/legacy-action"
+git -C "$env:TEMP/legacy-action" checkout 750abed0ecab02394554b610dc3aa191e75e3248
+Install-PSResource -Name GitHub, PSSemVer, powershell-yaml -TrustRepository
+$env:LEGACY_ACTION_PATH = "$env:TEMP/legacy-action"
+Invoke-Pester -Path .\tests-baseline
+```
+
 ## Maintain the suite
 
 [`tests/FixtureContract.json`](tests/FixtureContract.json) lists the supported cases and their labels. Shelly opens a same-repository PR from `release-fixture/<run-id>-<attempt>` to `main`. It adds `tests/cases/<run-id>-<attempt>.json` with `scenario` and `candidate`. On a push, the suite selects a case only from the Shelly PR merged at that commit. Other PRs and pushes run the fixture tests but do not run the action.
