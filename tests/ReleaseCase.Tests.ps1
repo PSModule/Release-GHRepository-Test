@@ -48,6 +48,16 @@ Describe 'Release fixture case selection' {
         $case.Scenario | Should -BeExactly 'missing-decision'
     }
 
+    It 'leaves a case pinned to the published legacy action to the legacy lane' {
+        @{ scenario = 'one-step'; candidate = '750abed0ecab02394554b610dc3aa191e75e3248' } | ConvertTo-Json | Set-Content -LiteralPath $descriptor
+
+        Get-ReleaseFixtureCase -Path $caseRoot -EventName pull_request -Source $source -PullRequests @($pr) |
+            Should -BeNullOrEmpty
+        $pr.labels = @(@{ name = 'release:patch' }, @{ name = 'major' })
+        Get-ReleaseFixtureCase -Path $caseRoot -EventName push -Source $source -PullRequests @($pr) |
+            Should -BeNullOrEmpty
+    }
+
     It 'does not select a fixture case from a fork' {
         $pr.head.repo.id = 42
         Get-ReleaseFixtureCase -Path $caseRoot -EventName pull_request -Source $source -PullRequests @($pr) |
