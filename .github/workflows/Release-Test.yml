@@ -113,7 +113,7 @@ jobs:
           persist-credentials: false
 
       - name: Test case selection and inventory assertions
-        uses: PSModule/Invoke-Pester@4ff33199141fdf22568990b6107fe3148ae93a1c  # v5.1.0
+        uses: PSModule/Invoke-Pester@c5494aba3c07d7bfd81bdbbc9f301e8fa4a729fb  # v5.1.1
         with:
           Path: tests
           Version: 6.1.0
