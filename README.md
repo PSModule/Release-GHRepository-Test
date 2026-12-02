@@ -1,3 +1,7 @@
+> [!IMPORTANT]
+> This repository is a fixture for automated tests that start in Release-GHRepository.
+> It is not for customer or consumer use.
+
 # Release-GHRepository-Test
 
 This public repository tests [Release-GHRepository](https://github.com/PSModule/Release-GHRepository) on GitHub Actions. It contains only synthetic data. Use it to verify a pinned action candidate before the producer publishes it. Test releases and tags belong to this repository only.
