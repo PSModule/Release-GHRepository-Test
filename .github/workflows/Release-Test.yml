@@ -35,7 +35,7 @@ jobs:
       whatIf: ${{ steps.fixture.outputs.whatIf }}
     steps:
       - name: Check out the fixture
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -67,13 +67,13 @@ jobs:
       plan: ${{ steps.calculate.outputs.ReleasePlan }}
     steps:
       - name: Check out the fixture
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Check out the exact candidate
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: PSModule/Release-GHRepository
           ref: ${{ needs.Prepare.outputs.candidate }}
@@ -107,7 +107,7 @@ jobs:
       fault: ${{ steps.fault.outcome }}
     steps:
       - name: Check out the fixture
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -147,13 +147,13 @@ jobs:
       pull-requests: read
     steps:
       - name: Check out the tested commit
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Check out the exact candidate
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: PSModule/Release-GHRepository
           ref: ${{ needs.Prepare.outputs.candidate }}
@@ -197,7 +197,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Check out the fixture
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
